@@ -44,11 +44,11 @@ Stored files will be served publicly via an appropriately configured ACL (Access
 If you need a more secure approach use **private access** mode. In this case, you will need to configure access credentials for Testomat.io, so it could access files inside a bucket.
 
 First, add `TESTOMATIO_PRIVATE_ARTIFACTS=1` environment value.
-Then provide the same S3 credentials in "Settings > Artifacts" section of a project, so [Testomat.io Application](https://testomat.io) could connect to the same bucket and fetch uploaded artifacts.
+Then provide the same S3 credentials in **"Settings > Artifacts"** section of a project, so [Testomat.io Application](https://testomat.io) could connect to the same bucket and fetch uploaded artifacts.
 
 Links to files will be pre-signed and expire automatically in 10 minutes.
 
-![Testomatio - Private Access](./images/test-artifacts.png)
+![Testomatio - Private Access](./images/test_artifacts.png)
 
 > Test Artifacts settings are available only to managers and owners of a project!
 
@@ -67,7 +67,7 @@ Recommended way is to set S3 bucket credentials as environment variables:
 - `S3_BUCKET` - Bucket name.
 - `S3_ENDPOINT` - for providers other than AWS
 
-If you use Testomat.io Application, you can set those variables inside **Settings > Artifacts** page: enable "Share credentials" toggle to pass credentials into reporter and fill in S3 credentials into the displayed form.
+If you use Testomat.io Application, you can set those variables inside **Settings > Artifacts** page: enable **Share credentials** toggle to pass credentials into reporter and fill in S3 credentials into the displayed form.
 
 ![Testomatio - Configuration](./images/configuration.png)
 
