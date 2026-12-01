@@ -85,7 +85,7 @@ npx @testomatio/reporter start --kind detect --filter "testomatio:plan-id=abc123
 
 ### 2. finish
 
-Finishes a run by its ID.
+Finishes a run by its ID or by its title.
 
 **Usage:**
 
@@ -96,8 +96,18 @@ npx @testomatio/reporter finish [options]
 **Environment Variables:**
 
 - `TESTOMATIO`: Your Testomat.io API key in format: `tstmt_*` (required).
-- `TESTOMATIO_RUN`: ID of the run to finish (required if not stored from a previous `start` command).
+- `TESTOMATIO_RUN`: ID of the run to finish (required if not stored from a previous `start` command and `TESTOMATIO_TITLE` is not set).
+- `TESTOMATIO_TITLE`: Title of the run to finish. Used when `TESTOMATIO_RUN` is not set: the most recent run in `running` status whose title matches is finished. Requires `TESTOMATIO_PROJECT`.
+- `TESTOMATIO_PROJECT`: Project slug, required to find a run by `TESTOMATIO_TITLE`.
 - `TESTOMATIO_FINISH_SHARED_RUN`: Set to `1` to manually finish a shared run.
+
+The run to finish is picked in this order: `TESTOMATIO_RUN`, then the latest running run matching `TESTOMATIO_TITLE`, then the run stored by a previous `start` command. If `TESTOMATIO_TITLE` is set but no running run matches it, the command exits with code 1.
+
+**Example:**
+
+```bash
+TESTOMATIO={API_KEY} TESTOMATIO_PROJECT={PROJECT_SLUG} TESTOMATIO_TITLE="Nightly build" npx @testomatio/reporter finish
+```
 
 **Options:**
 

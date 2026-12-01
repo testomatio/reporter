@@ -122,8 +122,43 @@ program
 
 program
   .command('finish')
-  .description('Finish Run by its ID')
+  .description('Finish Run by its ID, or the latest running run matching TESTOMATIO_TITLE')
   .action(async () => {
+    const apiKey = process.env['INPUT_TESTOMATIO-KEY'] || config.TESTOMATIO;
+    const title = process.env.TESTOMATIO_TITLE;
+
+    // find the latest run by its title (same search as `fetch --title`)
+    if (!process.env.TESTOMATIO_RUN && title) {
+      const project = process.env.TESTOMATIO_PROJECT;
+      if (!project) {
+        console.log('TESTOMATIO_PROJECT environment variable must be set to find a run by TESTOMATIO_TITLE.');
+        return process.exit(1);
+      }
+
+      const baseUrl = process.env.TESTOMATIO_URL || 'https://app.testomat.io';
+      const url = new URL(`/api/v2/${project}/runs`, baseUrl);
+      url.searchParams.set('filter[status]', 'running');
+      url.searchParams.set('search', title);
+      url.searchParams.set('per_page', '1');
+
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
+      const body = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        console.log(`Failed to fetch runs: ${response.status} ${body.error || response.statusText}`);
+        return process.exit(1);
+      }
+
+      const runId = [body?.data || []].flat()[0]?.id;
+      if (!runId) {
+        console.log(`No running run found with title "${title}".`);
+        return process.exit(1);
+      }
+
+      console.log(`Found run ${runId} by title "${title}"`);
+      process.env.TESTOMATIO_RUN = runId;
+    }
+
     process.env.TESTOMATIO_RUN ||= readLatestRunId();
 
     if (!process.env.TESTOMATIO_RUN) {
@@ -132,7 +167,6 @@ program
     }
 
     console.log('Finishing Run on Testomat.io...');
-    const apiKey = process.env['INPUT_TESTOMATIO-KEY'] || config.TESTOMATIO;
     const client = new TestomatClient({ apiKey });
 
     const finishParams = {};
