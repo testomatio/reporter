@@ -346,6 +346,9 @@ export interface CreateRunParams {
   /** Run title. */
   title?: string;
 
+  /** Send `automate_linked` so the server automates tests linked to the reported ones. */
+  automateLinked?: boolean;
+
   /** Run configuration merged into the server-side run configuration. */
   configuration?: Record<string, any>;
 
