@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import stripAnsi from 'strip-ansi';
 import { runTests, runWorkers, CodeceptTestRunner } from './utils/codecept.js';
 
 describe('CodeceptJS Steps and Sections Reporting', function () {
@@ -51,12 +52,12 @@ describe('CodeceptJS Steps and Sections Reporting', function () {
       expect(dataProcessingSection.steps).to.be.an('array');
       expect(resultVerificationSection.steps).to.be.an('array');
 
-      // Check stack field does not contain steps (steps are in data.steps only)
-      const stack = testEntry.testId.stack;
-      expect(stack).to.not.include('################[ Steps ]################');
-      expect(stack).to.not.include('User Authentication');
-      expect(stack).to.not.include('Data Processing');
-      expect(stack).to.not.include('Result Verification');
+      // Steps are reported as a structure in data.steps only; the Message keeps a plain text log
+      const message = stripAnsi(testEntry.testId.stack);
+      expect(message).to.not.include('################[ Steps ]################');
+      expect(message).to.include('User Authentication\n  I say "Validating user authentication process"');
+      expect(message).to.include('Data Processing');
+      expect(message).to.include('Result Verification');
     });
 
     it('should preserve Section formatting in failed test steps', async () => {
@@ -84,13 +85,13 @@ describe('CodeceptJS Steps and Sections Reporting', function () {
       expect(successfulSection).to.exist;
       expect(failureSection).to.exist;
 
-      // Check stack field includes failure info but not steps
-      const stack = testEntry.testId.stack;
-      expect(stack).to.include('################[ Failure ]################');
-      expect(stack).to.not.include('################[ Steps ]################');
-      expect(stack).to.not.include('Successful Operations');
-      expect(stack).to.not.include('Operations with Failure');
-      expect(stack).to.include('AssertionError');
+      // Check stack field includes failure info but not the steps structure
+      const message = stripAnsi(testEntry.testId.stack);
+      expect(message).to.include('################[ Failure ]################');
+      expect(message).to.not.include('################[ Steps ]################');
+      expect(message).to.include('Successful Operations\n  I say "These operations should succeed"');
+      expect(message).to.include('Operations with Failure');
+      expect(message).to.include('AssertionError');
     });
 
     it('should handle complex nested sections properly', async () => {
@@ -241,6 +242,50 @@ describe('CodeceptJS Steps and Sections Reporting', function () {
           step.title.includes('42') || (step.steps && step.steps.some(nestedStep => nestedStep.title.includes('42'))),
       );
       expect(hasNumberSteps).to.be.true;
+    });
+  });
+
+  describe('within() in Message', () => {
+    const getMessage = testEntry => stripAnsi(testEntry.testId.stack);
+    const outsideWithinMessage =
+      `--- Test ---\nI expect equal 1, 1\nWithin ".modal"\n  I expect equal 2, 2\n  I expect equal 3, 3\n` +
+      'I expect equal 4, 4';
+
+    it('should print Within line and indent its steps', async () => {
+      const { testEntries } = await runTests({ testFile: 'within_test.js', grep: 'Steps inside within' });
+
+      expect(testEntries.length).to.equal(1);
+      expect(getMessage(testEntries[0])).to.include(outsideWithinMessage);
+    });
+
+    it('should print Within line for every within block', async () => {
+      const { testEntries } = await runTests({ testFile: 'within_test.js', grep: 'Two within blocks' });
+
+      expect(getMessage(testEntries[0])).to.include(
+        `--- Test ---\nWithin ".modal"\n  I expect equal 1, 1\nWithin ".modal"\n  I expect equal 2, 2`,
+      );
+    });
+
+    it('should indent Within nested into a section', async () => {
+      const { testEntries } = await runTests({ testFile: 'within_test.js', grep: 'Within inside section' });
+
+      expect(getMessage(testEntries[0])).to.include(
+        `--- Test ---\nOuter\n  I expect equal 1, 1\n  Within ".modal"\n    I expect equal 2, 2\nI expect equal 3, 3`,
+      );
+    });
+
+    it('should print Within line when a step inside within fails', async () => {
+      const { testEntries } = await runTests({ testFile: 'within_test.js', grep: 'Failing step inside within' });
+
+      expect(testEntries[0].testId.status).to.equal('failed');
+      expect(getMessage(testEntries[0])).to.include(`--- Test ---\nWithin ".modal"\n  I expect equal 2, 3\n`);
+    });
+
+    it('should print Within line in workers mode', async () => {
+      const { testEntries } = await runWorkers({ grep: 'Steps inside within' });
+
+      expect(testEntries.length).to.equal(1);
+      expect(getMessage(testEntries[0])).to.include(outsideWithinMessage);
     });
   });
 });

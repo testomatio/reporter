@@ -93,6 +93,7 @@ function CodeceptReporter(config) {
 
   const hookSteps = new Map();
   let currentHook = null;
+  const formatStepLogLine = createStepLogFormatter();
 
   const finalizeRun = async origin => {
     if (isRunFinalized) return;
@@ -241,6 +242,7 @@ function CodeceptReporter(config) {
   event.dispatcher.on(event.test.started, test => {
     services.setContext(test.fullTitle());
     testTimeMap[test.uid] = Date.now();
+    formatStepLogLine.reset();
   });
 
   event.dispatcher.on(event.all.after, () => {
@@ -333,8 +335,7 @@ function CodeceptReporter(config) {
 
   event.dispatcher.on(event.step.started, step => {
     if (isWorkersMode) return;
-    const stepText = `${repeat(output.stepShift)} ${formatStepLog(step)}`;
-    dataStorage.putData('log', stepText);
+    formatStepLogLine(step).forEach(line => dataStorage.putData('log', line));
   });
 
   event.dispatcher.on(event.step.finished, step => {
@@ -447,6 +448,43 @@ function formatStepLog(step) {
   return `${title}${args ? ` ${args}` : ''}`.trim();
 }
 
+// Meta steps (within, section, page object) the step belongs to, from the outermost to the direct one
+function getMetaSteps(step) {
+  const metaSteps = [];
+  let processingStep = step;
+
+  while (processingStep?.metaStep) {
+    metaSteps.unshift(processingStep.metaStep);
+    processingStep = processingStep.metaStep;
+  }
+  return metaSteps;
+}
+
+// Writes a meta step line when it changes and indents the steps belonging to it,
+// the same way CodeceptJS CLI does.
+function createStepLogFormatter() {
+  let currentMetaSteps = [];
+
+  const format = step => {
+    const metaSteps = getMetaSteps(step);
+
+    const lines = [];
+    for (let i = 0; i < metaSteps.length; i++) {
+      if (currentMetaSteps[i] !== metaSteps[i]) lines.push(repeat(2 * i) + formatStepLog(metaSteps[i]));
+    }
+    currentMetaSteps = metaSteps;
+
+    lines.push(repeat(2 * metaSteps.length) + formatStepLog(step));
+    return lines;
+  };
+
+  format.reset = () => {
+    currentMetaSteps = [];
+  };
+
+  return format;
+}
+
 // Helper functions for cleaner event handling
 function initializeTestDataStore() {
   if (!global.testomatioDataStore) global.testomatioDataStore = {};
@@ -515,7 +553,7 @@ function getTestLogs(test, isWorkersMode = false) {
   const beforeSuiteLogs = beforeSuiteLogsArr ? beforeSuiteLogsArr.join('\n').trim() : '';
   const beforeLogs = beforeLogsArr ? beforeLogsArr.join('\n').trim() : '';
   const testLogs = isWorkersMode
-    ? (test.steps || []).map(step => formatStepLog(step)).join('\n').trim()
+    ? (test.steps || []).flatMap(createStepLogFormatter()).join('\n').trim()
     : testLogsArr
       ? testLogsArr.join('\n').trim()
       : '';
