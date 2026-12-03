@@ -339,6 +339,7 @@ class TestomatioPipe {
         shared_run_shards: this.sharedRunShards,
         termination_protection_timeout: this.terminationProtectionTimeout,
         kind: params.kind,
+        automate_linked: params.automateLinked || transformEnvVarToBoolean(process.env.TESTOMATIO_AUTOMATE_LINKED),
         status: params.status,
         configuration,
         description,

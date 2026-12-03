@@ -76,6 +76,7 @@ program
   .option('--filter <filter>', 'Scope the prepared run to tests matching the filter (no execution)')
   .option('--format <format>', 'Machine-readable output: the run id (--format id) or run details (--format json)')
   .option('--warn', 'Exit 0 instead of 1 when the filter matches no tests (warn only); env: TESTOMATIO_WARN')
+  .option('--automate-linked', 'Send automate_linked to Testomat.io when creating the run')
   .action(async opts => {
     cleanLatestRunId();
     opts.warn ||= transformEnvVarToBoolean(process.env.TESTOMATIO_WARN);
@@ -87,6 +88,7 @@ program
     // nothing is executed yet; the server flips it to running on the first reported test
     const createRunParams = { status: 'scheduled' };
     if (opts.kind) createRunParams.kind = opts.kind;
+    if (opts.automateLinked) createRunParams.automateLinked = true;
 
     if (opts.filter) {
       const [pipe, ...optsArray] = opts.filter.split(':');
@@ -442,6 +444,7 @@ program
     [],
   )
   .option('--warn', 'Exit 0 instead of 1 when the filter matches no tests (warn only); env: TESTOMATIO_WARN')
+  .option('--automate-linked', 'Send automate_linked to Testomat.io when creating the run')
   .action(async (command, opts) => {
     opts.warn ||= transformEnvVarToBoolean(process.env.TESTOMATIO_WARN);
     if (opts.remote) {
@@ -520,6 +523,7 @@ program
       const createRunParams = {};
       if (title) createRunParams.title = title;
       if (opts.kind) createRunParams.kind = opts.kind;
+      if (opts.automateLinked) createRunParams.automateLinked = true;
 
       try {
         await client.createRun(createRunParams);
@@ -551,6 +555,7 @@ program
       if (opts.kind) {
         createRunParams.kind = opts.kind;
       }
+      if (opts.automateLinked) createRunParams.automateLinked = true;
 
       if (apiKey) {
         await client.createRun(createRunParams);
@@ -629,6 +634,7 @@ program
     if (opts.kind) {
       createRunParams.kind = opts.kind;
     }
+    if (opts.automateLinked) createRunParams.automateLinked = true;
 
     if (apiKey) {
       await client.createRun(createRunParams);
