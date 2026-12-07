@@ -26,7 +26,7 @@ TESTOMATIO={API_KEY} TESTOMATIO_CREATE=1 <actual run command>
 
 #### `TESTOMATIO_AUTOMATE_LINKED`
 
-Mark manual test cases linked to reported tests via [`linkTest()`](linking-tests.md) as automated. Applies only to manual and mixed runs. Same as `--automate-linked`.
+Mark manual test cases linked to reported tests via [`linkTest()`](linking-tests.md) as automated. Same as `--automate-linked`.
 
 ```
 TESTOMATIO={API_KEY} TESTOMATIO_AUTOMATE_LINKED=1 <actual run command>
