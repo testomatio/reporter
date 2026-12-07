@@ -504,6 +504,36 @@ describe('HTML report tests', () => {
     expect(htmlContent).to.include("div class='test-tab-content${initialMessageClass}' data-tab='message'");
   });
 
+  it('should keep the indentation of steps inside within() in the message', () => {
+    const withinPath = path.resolve(testOutputDir, 'within-report.html');
+    const htmlPipe = new HtmlPipe({}, {});
+    htmlPipe.buildReport({
+      runParams: { status: 'passed' },
+      tests: [
+        {
+          files: [],
+          steps: [],
+          status: 'passed',
+          stack: '',
+          title: 'steps inside within',
+          suite_title: 'Within',
+          message:
+            'I click ".before"\nWithin ".modal"\n  I see "Inside"\n  I click ".ok"\nI click ".after"\n',
+          run_time: 0,
+          artifacts: [],
+        },
+      ],
+      outputPath: withinPath,
+      templatePath: path.resolve(dirname, '../../..', 'src', 'template', 'testomatio.hbs'),
+      warningMsg: '',
+    });
+
+    const htmlContent = fs.readFileSync(withinPath, 'utf-8');
+    expect(htmlContent).to.include(
+      'Within \\".modal\\"<br>&nbsp;&nbsp;I see \\"Inside\\"<br>&nbsp;&nbsp;I click \\".ok\\"<br>I click \\".after\\"',
+    );
+  });
+
   it('should render expandable nested steps and step-level attachments', () => {
     const htmlContent = fs.readFileSync(filepath, 'utf-8');
 
