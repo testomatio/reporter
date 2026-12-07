@@ -19,7 +19,14 @@ function runCli(args, env = {}, stdin = null) {
       TESTOMATIO: 'faketoken',
       TESTOMATIO_URL,
     };
-    for (const key of ['TESTOMATIO_RUN', 'TESTOMATIO_CREATE', 'TESTOMATIO_PROCEED', 'TESTOMATIO_DEBUG']) {
+    for (const key of [
+      'TESTOMATIO_RUN',
+      'TESTOMATIO_CREATE',
+      'TESTOMATIO_PROCEED',
+      'TESTOMATIO_DEBUG',
+      'TESTOMATIO_API_KEY',
+      'TESTOMATIO_TOKEN',
+    ]) {
       delete childEnv[key];
     }
     Object.assign(childEnv, env);
@@ -125,8 +132,14 @@ describe('checklist', () => {
   describe('cli', () => {
     const server = new ServerMock({ host, port });
 
-    before(done => server.start(done));
-    after(done => server.stop(done));
+    before(function (done) {
+      this.timeout(10000);
+      server.start(done);
+    });
+    after(function (done) {
+      this.timeout(10000);
+      server.stop(done);
+    });
     afterEach(() => server.reset());
 
     it('reports items passed as options and finishes the run', async () => {
@@ -191,6 +204,27 @@ describe('checklist', () => {
 
       expect(code, stdout + stderr).to.equal(0);
       expect(reportedTests(server).map(t => t.title)).to.eql(['piped item']);
+    });
+
+    it('fails when the run can not be created', async () => {
+      const { code, stdout, stderr } = await runCli(['checklist', '--passed', 'item'], { TESTOMATIO: '' });
+
+      expect(code).to.equal(1);
+      expect(stdout + stderr).to.include('Failed to create run');
+    });
+
+    it('fails when items are not reported', async () => {
+      server.on({ method: 'PUT', path: `/api/reporter/${RUN_ID}`, reply: json({ uid: RUN_ID }) });
+      server.on({
+        method: 'POST',
+        path: `/api/reporter/${RUN_ID}/testrun`,
+        reply: { status: 500, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: 'Server error' }) },
+      });
+
+      const { code, stdout, stderr } = await runCli(['checklist', '--passed', 'item'], { TESTOMATIO_RUN: RUN_ID });
+
+      expect(code, stdout + stderr).to.equal(1);
+      expect(stdout + stderr).to.include('1 of 1 checklist item(s) were not reported');
     });
 
     it('fails when no items are passed', async () => {

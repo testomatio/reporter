@@ -809,6 +809,10 @@ program
     // checklist items have no test cases to match, so they are always created by their titles
     const client = new TestomatClient({ apiKey, createNewTests: true });
     await client.createRun();
+    if (!client.pipeStore.runId) {
+      log.error(pc.red('Failed to create run on Testomat.io.'));
+      return process.exit(1);
+    }
 
     for (const item of items) {
       await client.addTestRun(item.status, { ...item });
@@ -820,6 +824,13 @@ program
     } else {
       // @ts-ignore
       await client.updateRunStatus(STATUS.FINISHED);
+    }
+
+    // pipes do not throw on failed requests, so the exit code relies on their counters
+    const notReported = (client.pipes || []).reduce((count, p) => count + (p.notReportedTestsCount || 0), 0);
+    if (notReported) {
+      log.error(pc.red(`${notReported} of ${items.length} checklist item(s) were not reported to Testomat.io`));
+      return process.exit(1);
     }
 
     const count = status => items.filter(item => item.status === status).length;
