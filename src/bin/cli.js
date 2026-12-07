@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import { spawn } from 'cross-spawn';
 import { glob } from 'glob';
 import createDebugMessages from 'debug';
 import TestomatClient from '../client.js';
 import XmlReader from '../xmlReader.js';
 import AllureReader from '../allureReader.js';
+import { ChecklistBuilder, readChecklist } from '../checklist.js';
 import { APP_PREFIX, STATUS, DEBUG_FILE, BATCH_MODE } from '../constants.js';
 import { cleanLatestRunId, getPackageVersion, applyFilter, transformEnvVarToBoolean } from '../utils/utils.js';
 import { isPlaceholderCommand, runnerHint, buildFilterWarning } from '../utils/detectRunner.js';
@@ -759,6 +760,91 @@ program
     }
 
     if (timeoutTimer) clearTimeout(timeoutTimer);
+  });
+
+const checklist = new ChecklistBuilder();
+// options are parsed in the order they are passed, so each of them refers to its position in the command
+const checklistItem = status => title => {
+  try {
+    checklist.add(status, title);
+  } catch (err) {
+    throw new InvalidArgumentError(err.message);
+  }
+};
+
+program
+  .command('checklist')
+  .description('Report a checklist: a list of test titles with their statuses, no test cases needed')
+  .option('--passed <title>', 'Add a passed item', checklistItem('passed'))
+  .option('--failed <title>', 'Add a failed item', checklistItem('failed'))
+  .option('--skipped <title>', 'Add a skipped item', checklistItem('skipped'))
+  .option('--test <title>', 'Add an item which was not checked yet (reported as skipped)', checklistItem('pending'))
+  .option('--message <text>', 'Message for the item passed before it', text => {
+    try {
+      checklist.message(text);
+    } catch (err) {
+      throw new InvalidArgumentError(err.message);
+    }
+  })
+  .option('--suite <title>', 'Suite for the items passed after it', title => checklist.setSuite(title))
+  .option('--from <file>', 'Read items from a Markdown checklist file ("-" for stdin)')
+  .action(async opts => {
+    let items = checklist.items;
+
+    if (opts.from) {
+      try {
+        // items of the file go first, items passed as options are added to them
+        items = [...readChecklist(opts.from), ...items];
+      } catch (err) {
+        log.error(pc.red(`Can't read checklist from ${opts.from}: ${err.message}`));
+        return process.exit(1);
+      }
+    }
+
+    if (!items.length) {
+      log.error(pc.red('No checklist items passed.'));
+      log.error('Use --passed, --failed, --skipped or --test with a title, or --from <file>');
+      return process.exit(1);
+    }
+
+    const apiKey = process.env['INPUT_TESTOMATIO-KEY'] || config.TESTOMATIO;
+    // a run which is already started (TESTOMATIO_RUN) receives the items and is left running
+    const isExistingRun = !!process.env.TESTOMATIO_RUN;
+    if (!isExistingRun) cleanLatestRunId();
+
+    // checklist items have no test cases to match, so they are always created by their titles
+    const client = new TestomatClient({ apiKey, createNewTests: true });
+    await client.createRun();
+    if (!client.pipeStore.runId) {
+      log.error(pc.red('Failed to create run on Testomat.io.'));
+      return process.exit(1);
+    }
+
+    for (const item of items) {
+      await client.addTestRun(item.status, { ...item });
+    }
+
+    if (isExistingRun) {
+      // the run is not finished here, so buffered items are sent right away
+      await Promise.all((client.pipes || []).map(p => p.sync?.()));
+    } else {
+      // @ts-ignore
+      await client.updateRunStatus(STATUS.FINISHED);
+    }
+
+    // pipes do not throw on failed requests, so the exit code relies on their counters
+    const notReported = (client.pipes || []).reduce((count, p) => count + (p.notReportedTestsCount || 0), 0);
+    if (notReported) {
+      log.error(pc.red(`${notReported} of ${items.length} checklist item(s) were not reported to Testomat.io`));
+      return process.exit(1);
+    }
+
+    const count = status => items.filter(item => item.status === status).length;
+    log.info(
+      `Checklist of ${items.length} items reported:`,
+      `${count(STATUS.PASSED)} passed, ${count(STATUS.FAILED)} failed, ${count(STATUS.SKIPPED)} skipped`,
+    );
+    process.exit(0);
   });
 
 program

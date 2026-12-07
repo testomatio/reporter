@@ -508,6 +508,97 @@ Options of `report`:
 
 Without either, `fetch report --artifacts` exits with an error before fetching anything. An artifact that fails to download is linked by its URL and marked `(not downloaded)`.
 
+### 8. checklist
+
+Reports a checklist: a list of test titles with their statuses. No test cases, test files or test runner are needed, only the titles. Use it to report manual checks, smoke checklists of a release, or results of a tool which has no reporter.
+
+**Usage:**
+
+```bash
+npx @testomatio/reporter checklist [options]
+```
+
+Each item is added by an option named after its status, followed by the title of the item:
+
+```bash
+npx @testomatio/reporter checklist \
+  --passed "account update user" \
+  --failed "user login" --message "500 on submit" \
+  --skipped "delete account" \
+  --test "user can logout"
+```
+
+Options are read in the order they are passed: `--message` belongs to the item right before it, and `--suite` applies to all items after it.
+
+**Environment Variables:**
+
+- `TESTOMATIO`: Your Testomat.io API key (required to report to Testomat.io).
+- `TESTOMATIO_TITLE`: Title of the run (optional).
+- `TESTOMATIO_RUN`: ID of an existing run to add the items to (optional). Without it a new run is created and finished. With it the items are added to that run and the run is left running, so you can finish it with the `finish` command.
+
+**Options:**
+
+- `--passed <title>`: Add a passed item.
+- `--failed <title>`: Add a failed item.
+- `--skipped <title>`: Add a skipped item.
+- `--test <title>`: Add an item which was not checked yet. It is reported as skipped.
+- `--message <text>`: Message for the item passed before it. Can be repeated, each one adds a line.
+- `--suite <title>`: Suite for the items passed after it.
+- `--from <file>`: Read items from a Markdown checklist file. Use `-` to read from stdin.
+- `--env-file <envfile>`: Load environment variables from a specific env file.
+
+Items are matched to tests in Testomat.io by their titles. Tests which do not exist yet are created, so `TESTOMATIO_CREATE` is not needed for this command.
+
+**Markdown checklist**
+
+Longer checklists are easier to keep in a Markdown file:
+
+```markdown
+## Account
+
+- [x] account update user
+- [!] user login
+  500 on submit
+- [-] delete account
+
+## Session
+
+- [ ] user can logout
+```
+
+| Marker | Status                             |
+| ------ | ---------------------------------- |
+| `[x]`  | passed                             |
+| `[!]`  | failed                             |
+| `[-]`  | skipped                            |
+| `[ ]`  | not checked yet, reported as skipped |
+
+A heading sets the suite of the items below it. Indented lines below an item are its message. Other lines are ignored.
+
+**Examples:**
+
+```bash
+# report a checklist from a file
+npx @testomatio/reporter checklist --from checklist.md
+
+# report a checklist from stdin
+cat checklist.md | npx @testomatio/reporter checklist --from -
+
+# items of a file and items passed as options can be combined
+npx @testomatio/reporter checklist --from checklist.md --passed "one more check"
+
+# group items by suites
+npx @testomatio/reporter checklist \
+  --suite "Account" --passed "account update user" \
+  --suite "Session" --failed "user can logout" --message "button is missing"
+
+# add items to a run step by step, then finish it
+export TESTOMATIO_RUN=$(npx @testomatio/reporter start --format id)
+npx @testomatio/reporter checklist --passed "user can login"
+npx @testomatio/reporter checklist --failed "user can logout" --message "button is missing"
+npx @testomatio/reporter finish
+```
+
 ## The `--format` flag
 
 `--format` switches a command into **machine-readable mode**: `stdout` carries only the requested data so it can be captured or piped, while the banner and progress logs are routed to `stderr`. It is supported by [`start`](#1-start) and [`run`](#3-run), and machine-readable mode behaves the same way for both.
