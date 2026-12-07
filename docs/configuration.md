@@ -24,6 +24,14 @@ Create test which are not yet exist in a project
 TESTOMATIO={API_KEY} TESTOMATIO_CREATE=1 <actual run command>
 ```
 
+#### `TESTOMATIO_AUTOMATE_LINKED`
+
+Mark manual test cases linked to reported tests via [`linkTest()`](linking-tests.md) as automated. Applies only to manual and mixed runs. Same as `--automate-linked`.
+
+```
+TESTOMATIO={API_KEY} TESTOMATIO_AUTOMATE_LINKED=1 <actual run command>
+```
+
 #### `TESTOMATIO_WORKDIR`
 
 Specify a custom working directory for relative file paths in test reports. When tests are created with `TESTOMATIO_CREATE=1`, file paths will be relative to this directory instead of the current working directory.
