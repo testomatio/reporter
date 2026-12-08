@@ -397,7 +397,7 @@ function extractTags(test) {
  * @returns
  */
 /**
- * Names of projects other projects depend on (`dependencies`) or use as `teardown`.
+ * Names of projects other projects use as `teardown`, or depend on (`dependencies`) with TESTOMATIO_SKIP_SETUP=1.
  * Playwright runs them as setup/teardown steps, so they are not reported as tests.
  * Set TESTOMATIO_REPORT_SETUP=1 to report them anyway.
  * @returns {Set<string>}
@@ -405,8 +405,9 @@ function extractTags(test) {
 function getSetupProjectNames(config) {
   const names = new Set();
   if (process.env.TESTOMATIO_REPORT_SETUP) return names;
+  const skipSetup = !!process.env.TESTOMATIO_SKIP_SETUP;
   for (const project of config?.projects || []) {
-    (project.dependencies || []).forEach(name => names.add(name));
+    if (skipSetup) (project.dependencies || []).forEach(name => names.add(name));
     if (project.teardown) names.add(project.teardown);
   }
   return names;

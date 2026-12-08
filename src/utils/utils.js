@@ -752,17 +752,9 @@ function applyFilter(command, tests) {
   return `${command} --grep ${regexPattern}`;
 }
 
-// Attachment content types that are test artifacts. Anything else (e.g. tool-internal
-// messages like application/vnd.allure.message+json) is not reported.
-const REPORTABLE_CONTENT_TYPES = [
-  /^image\//,
-  /^video\//,
-  /^text\//,
-  /^application\/json$/,
-  /^application\/xml$/,
-  /^application\/pdf$/,
-  /^application\/zip$/, // Playwright traces
-];
+// Attachment content types which are tool-internal messages (e.g. allure-playwright metadata), not test artifacts.
+// Everything else is reported.
+const NOT_REPORTABLE_CONTENT_TYPES = [/^application\/vnd\.allure\./];
 
 /**
  * Whether an attachment with this content type should be reported as a test artifact.
@@ -771,9 +763,9 @@ const REPORTABLE_CONTENT_TYPES = [
  * @returns {boolean}
  */
 function isReportableContentType(contentType) {
-  if (!contentType) return false;
+  if (!contentType) return true;
   const type = contentType.split(';')[0].trim().toLowerCase();
-  return REPORTABLE_CONTENT_TYPES.some(re => re.test(type));
+  return !NOT_REPORTABLE_CONTENT_TYPES.some(re => re.test(type));
 }
 
 export {
