@@ -556,7 +556,10 @@ function normalizeLogs(text = '') {
 
 function toHtmlSafe(value) {
   const noAnsi = toPlainText(value).replace(ansiRegExp(), '');
-  return escapeHtml(noAnsi).replace(/\n/g, '<br>');
+  // leading spaces are kept as non-breaking ones, otherwise the browser collapses the indentation
+  return escapeHtml(noAnsi)
+    .replace(/^( +)/gm, spaces => spaces.replace(/ /g, '&nbsp;'))
+    .replace(/\n/g, '<br>');
 }
 
 function hasMeaningfulText(value) {
@@ -966,8 +969,8 @@ function cleanNoiseBlock(text = '') {
 
   let lines = t
     .split('\n')
-    .map(l => l.trim())
-    .filter(Boolean);
+    .map(l => l.trimEnd())
+    .filter(l => l.trim());
 
   lines = dropISayEcho(lines);
 
@@ -980,7 +983,7 @@ function dropISayEcho(lines) {
     const cur = lines[i];
     const prev = out[out.length - 1];
 
-    const m = prev && prev.match(/^I say\s+"([\s\S]*)"$/);
+    const m = prev && prev.match(/^\s*I say\s+"([\s\S]*)"\s*$/);
     if (m) {
       const said = m[1];
       if (cur === said) continue;
