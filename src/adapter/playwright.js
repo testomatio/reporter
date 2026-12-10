@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
 import { APP_PREFIX, STATUS as Status, TESTOMAT_TMP_STORAGE_DIR, SCREENSHOTS_ON_STEPS } from '../constants.js';
 import TestomatioClient from '../client.js';
-import { getTestomatIdFromTestTitle, fileSystem, truncate } from '../utils/utils.js';
+import { getTestomatIdFromTestTitle, fileSystem, truncate, isReportableContentType } from '../utils/utils.js';
 import { services } from '../services/index.js';
 import { dataStorage } from '../data-storage.js';
 import { extensionMap } from '../utils/constants.js';
@@ -31,6 +31,7 @@ class PlaywrightReporter {
     if (!this.client) return;
     this.suite = suite;
     this.config = config;
+    this.setupProjects = getSetupProjectNames(config);
     this.uploads = [];
     this.reportTestPromises = [];
     this.runPromise = this.client.createRun();
@@ -45,11 +46,17 @@ class PlaywrightReporter {
     // test.parent.project().__projectId
 
     if (!this.client) return;
+
+    // setup/teardown projects (auth, seeding, cleanup) are infrastructure, not tests
+    if (this.setupProjects?.has(test.parent?.project()?.name)) return;
+
     await this.runPromise;
 
     const { title } = test;
     const { error, duration } = result;
-    const pwAttachments = (result.attachments || []).filter(a => a.body || a.path);
+    const pwAttachments = (result.attachments || []).filter(
+      a => (a.body || a.path) && isReportableContentType(a.contentType),
+    );
     const files = buildArtifactFiles(pwAttachments, attachment => this.#getArtifactPath(attachment), title);
     const artifactsForUpload = processArtifactsForUpload(pwAttachments);
 
@@ -389,6 +396,23 @@ function extractTags(test) {
  * @param {*} test - testInfo object from Playwright
  * @returns
  */
+/**
+ * Names of projects other projects use as `teardown`, or depend on (`dependencies`) with TESTOMATIO_SKIP_SETUP=1.
+ * Playwright runs them as setup/teardown steps, so they are not reported as tests.
+ * Set TESTOMATIO_REPORT_SETUP=1 to report them anyway.
+ * @returns {Set<string>}
+ */
+function getSetupProjectNames(config) {
+  const names = new Set();
+  if (process.env.TESTOMATIO_REPORT_SETUP) return names;
+  const skipSetup = !!process.env.TESTOMATIO_SKIP_SETUP;
+  for (const project of config?.projects || []) {
+    if (skipSetup) (project.dependencies || []).forEach(name => names.add(name));
+    if (project.teardown) names.add(project.teardown);
+  }
+  return names;
+}
+
 function getTestContextName(test) {
   return `${test._requireFile || ''}_${test.title}`;
 }
