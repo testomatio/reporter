@@ -685,8 +685,9 @@ program
     let { javaTests, lang } = opts;
     if (javaTests === true) javaTests = 'src/test/java';
     lang = lang?.toLowerCase();
+    const dir = opts.dir || process.cwd();
     const runReader = new XmlReader({ javaTests, lang });
-    const files = glob.sync(pattern, { cwd: opts.dir || process.cwd() });
+    const files = glob.sync(pattern, { cwd: dir });
     if (!files.length) {
       log.info( `Report can't be created. No XML files found 😥`);
       process.exit(1);
@@ -694,7 +695,7 @@ program
 
     for (const file of files) {
       log.info( `Parsed ${file}`);
-      runReader.parse(file);
+      runReader.parse(path.join(dir, file));
     }
 
     let timeoutTimer;
