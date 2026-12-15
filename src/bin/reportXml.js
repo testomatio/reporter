@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import pc from 'picocolors';
 import { glob } from 'glob';
 import createDebugMessages from 'debug';
+import path from 'path';
 import XmlReader from '../xmlReader.js';
 import { getPackageVersion } from '../utils/utils.js';
 import dotenv from 'dotenv';
@@ -37,7 +38,8 @@ program
       javaTests,
       lang,
     });
-    const files = glob.sync(pattern, { cwd: opts.dir || process.cwd() });
+    const dir = opts.dir || process.cwd();
+    const files = glob.sync(pattern, { cwd: dir });
     if (!files.length) {
       log.info( `Report can't be created. No XML files found 😥`);
       process.exitCode = 1;
@@ -46,7 +48,7 @@ program
 
     for (const file of files) {
       log.info( `Parsed ${file}`);
-      runReader.parse(file);
+      runReader.parse(path.join(dir, file));
     }
 
     let timeoutTimer;
