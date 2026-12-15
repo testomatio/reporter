@@ -1,6 +1,6 @@
 {
   "name": "testomatio-reporter-cli",
-  "version": "2.30.0",
+  "version": "2.31.0",
   "description": "Yarn Berry compatible standalone CLI for @testomatio/reporter",
   "type": "module",
   "bin": {
@@ -39,7 +39,7 @@
     "file-url": "3.0.0",
     "filesize": "^10.1.6",
     "gaxios": ">=6.0 || >=7.0.0-rc.4 || <8",
-    "glob": "^14.0",
+    "glob": "^10.3",
     "handlebars": "^4.7.8",
     "has-flag": "^5.0.1",
     "humanize-duration": "^3.27.3",
