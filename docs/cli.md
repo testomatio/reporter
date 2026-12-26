@@ -501,12 +501,14 @@ Options of `report`:
 - `--out <dir>`: Directory for artifacts (default `./<run-title>-<run-id>`).
 - `--no-defects`: Skip defects. By default the report lists the defects of the run (`GET /api/v2/:project/defects?run_id=`, up to 100) in a `## Defects` table, and each test lists the defects linked to its testrun or to its test case (`GET /api/v2/:project/defects?test_id=`, one request per test, up to 5 at a time). Each defect links to its issue in Jira, GitHub or another tracker.
 
-`--artifacts` downloads from the S3 bucket, so private buckets work too. Credentials are taken in this order:
+`--artifacts` works with private buckets and usually needs no S3 credentials: Testomat.io returns presigned download links (`GET /api/v2/:project/testruns/:id?include_artifact_links=true`), valid for 30 minutes.
+
+When there is no presigned link (a public bucket, or a self-hosted server without this option) or the link doesn't work, the artifact is downloaded by its own URL. Artifacts of the configured S3 bucket are read through S3, others over plain HTTP. S3 credentials are requested only for this case and taken in this order:
 
 1. S3 credentials shared by the project in Testomat.io. They are obtained with an empty update of the run (`PUT /api/reporter/:run_id`), which changes nothing in it. When the project comes from a run URL, scheduled runs and unfinished mixed runs are not updated, since an update would launch them or mark their automated tests as started. For a run id the update is made anyway to resolve the project.
 2. The local [S3 config](artifacts.md): `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`.
 
-Without either, `fetch report --artifacts` exits with an error before fetching anything. An artifact that fails to download is linked by its URL and marked `(not downloaded)`.
+An artifact that fails to download is linked by its URL and marked `(not downloaded)`, with a warning on stderr.
 
 ### 8. checklist
 

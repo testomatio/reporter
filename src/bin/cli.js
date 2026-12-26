@@ -363,14 +363,6 @@ fetchCommand
 
     const run = await fetcher.fetchRun().catch(exitOnFetchError);
 
-    if (opts.artifacts) {
-      const hasSharedCredentials = await fetcher.applySharedS3Credentials(run);
-      if (!hasSharedCredentials && !process.env.S3_BUCKET) {
-        log.error(pc.red('⚠️  --artifacts needs S3 access: share S3 credentials in project settings or set S3_BUCKET'));
-        process.exit(1);
-      }
-    }
-
     let runDefectsRequest;
     if (opts.defects) {
       runDefectsRequest = fetcher.listRunDefects().catch(err => {
@@ -395,9 +387,10 @@ fetchCommand
     }
 
     if (opts.stack || opts.artifacts) {
-      testruns = await fetcher.addTestrunDetails(testruns, (testrun, err) => {
+      const onError = (testrun, err) => {
         log.warn(pc.yellow(`⚠️  Failed to fetch details of testrun ${testrun.id}: ${err.message}`));
-      });
+      };
+      testruns = await fetcher.addTestrunDetails(testruns, onError, { artifactLinks: opts.artifacts });
       if (!opts.stack) testruns = testruns.map(({ stack, ...testrun }) => testrun);
     }
 
@@ -413,9 +406,18 @@ fetchCommand
       const outDir = opts.out || defaultArtifactsDir(run, fetcher.runId);
       const artifactsCount = testruns.reduce((sum, testrun) => sum + (testrun.artifacts?.length || 0), 0);
       log.info(`Downloading ${artifactsCount} artifacts to ${outDir}`);
-      testruns = await downloadArtifacts(testruns, outDir, (url, err) => {
-        log.warn(pc.yellow(`⚠️  Failed to download ${url}: ${err.message}`));
+      let failedCount = 0;
+      testruns = await downloadArtifacts(testruns, outDir, {
+        applyS3Credentials: () => fetcher.applySharedS3Credentials(run),
+        onError: (url, err) => {
+          failedCount++;
+          log.warn(pc.yellow(`⚠️  Failed to download ${url}: ${err.message}`));
+        },
       });
+      if (failedCount && !process.env.S3_BUCKET) {
+        const hint = 'For a private bucket, share S3 credentials in project settings or set S3_BUCKET';
+        log.warn(pc.yellow(`⚠️  Artifacts not downloaded: ${failedCount}. ${hint}`));
+      }
     } else {
       testruns = testruns.map(({ artifacts, ...testrun }) => testrun);
     }
