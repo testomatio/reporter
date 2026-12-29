@@ -534,14 +534,99 @@ describe('cli fetch status|count|report', () => {
     expect(server.requests({ method: 'GET', path: `/api/v2/${PROJECT}/testruns/11` })).to.have.length(1);
   });
 
-  it('fetch report --artifacts fails early without S3 access', async () => {
-    mockRunWithTestruns(server);
+  describe('presigned artifact links', () => {
+    const runUrl = `${TESTOMATIO_URL}/projects/${PROJECT}/runs/run1`;
+    const artifactUrl = `${TESTOMATIO_URL}/private/run1/video.webm`;
+    const presignedUrl = `${TESTOMATIO_URL}/signed/run1/video.webm?X-Amz-Signature=abc`;
+    const link = { url: presignedUrl, name: 'video.webm', type: 'video/webm', expires_at: '2026-12-24T12:00:00Z' };
+    let cwd;
 
-    const { code, stderr } = await runCli(['fetch', 'report', 'run1', '--artifacts']);
+    beforeEach(() => {
+      cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fetch-report-'));
+    });
+    afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
 
-    expect(code).to.equal(1);
-    expect(stderr).to.include('--artifacts needs S3 access');
-    expect(server.requests({ method: 'GET', path: `/api/v2/${PROJECT}/testruns` })).to.have.length(0);
+    const fetchReport = (env = {}) =>
+      runCli(['fetch', 'report', runUrl, '--artifacts', '--out', 'evidence'], { TESTOMATIO_URL: '', ...env }, cwd);
+    const mockFile = (filePath, status, body = '') =>
+      server.on({ method: 'GET', path: filePath, reply: { status, body } });
+    const readArtifact = () => fs.readFileSync(path.join(cwd, 'evidence', '11', 'video.webm'), 'utf8');
+
+    it('are downloaded without S3 access and without a run update', async () => {
+      mockRunWithTestruns(server, {
+        testruns: [TESTRUNS[0]],
+        details: { 11: { artifacts: [artifactUrl], artifact_links: [link] } },
+      });
+      mockFile('/signed/run1/video.webm', 200, 'webm-bytes');
+
+      const { code, stdout, stderr } = await fetchReport();
+
+      expect(code).to.equal(0);
+      expect(readArtifact()).to.equal('webm-bytes');
+      expect(stdout).to.include('./evidence/11/video.webm');
+      expect(stdout + stderr).to.not.include('X-Amz-Signature');
+      const [req] = server.requests({ method: 'GET', path: `/api/v2/${PROJECT}/testruns/11` });
+      expect(req.query.include_artifact_links).to.equal('true');
+      expect(server.requests({ method: 'GET', path: '/signed/run1/video.webm' })[0].query).to.deep.equal({
+        'X-Amz-Signature': 'abc',
+      });
+      expect(server.requests({ method: 'PUT', path: '/api/reporter/run1' })).to.have.length(0);
+    });
+
+    it('are used even when the link matches the local S3 bucket', async () => {
+      mockRunWithTestruns(server, {
+        testruns: [TESTRUNS[0]],
+        details: { 11: { artifacts: [artifactUrl], artifact_links: [link] } },
+      });
+      mockFile('/signed/run1/video.webm', 200, 'webm-bytes');
+
+      const { code } = await fetchReport({ S3_BUCKET: 'signed' });
+
+      expect(code).to.equal(0);
+      expect(readArtifact()).to.equal('webm-bytes');
+    });
+
+    it('fall back to the artifact URL when they do not work', async () => {
+      mockRunWithTestruns(server, {
+        testruns: [TESTRUNS[0]],
+        details: { 11: { artifacts: [artifactUrl], artifact_links: [link] } },
+      });
+      mockFile('/signed/run1/video.webm', 403);
+      mockFile('/private/run1/video.webm', 200, 'original-bytes');
+
+      const { code } = await fetchReport();
+
+      expect(code).to.equal(0);
+      expect(readArtifact()).to.equal('original-bytes');
+      expect(server.requests({ method: 'PUT', path: '/api/reporter/run1' })).to.have.length(1);
+    });
+
+    it('are not leaked to the report when the download fails, and S3 access is suggested', async () => {
+      mockRunWithTestruns(server, {
+        testruns: [TESTRUNS[0]],
+        details: { 11: { artifacts: [artifactUrl], artifact_links: [link] } },
+      });
+      mockFile('/signed/run1/video.webm', 403);
+      mockFile('/private/run1/video.webm', 403);
+
+      const { code, stdout, stderr } = await fetchReport();
+
+      expect(code).to.equal(0);
+      expect(stdout).to.include(artifactUrl);
+      expect(stdout).to.include('(not downloaded)');
+      expect(stderr).to.include(`Failed to download ${artifactUrl}`);
+      expect(stderr).to.include('set S3_BUCKET');
+      expect(stdout + stderr).to.not.include('X-Amz-Signature');
+    });
+
+    it('are not requested by --stack', async () => {
+      mockRunWithTestruns(server, { testruns: [TESTRUNS[0]] });
+
+      await runCli(['fetch', 'report', 'run1', '--stack']);
+
+      const [req] = server.requests({ method: 'GET', path: `/api/v2/${PROJECT}/testruns/11` });
+      expect(req.query).to.not.have.property('include_artifact_links');
+    });
   });
 
   it('fetch report --artifacts gets shared credentials with an empty run update', async () => {
@@ -554,7 +639,11 @@ describe('cli fetch status|count|report', () => {
   });
 
   it('fetch report --artifacts gets shared credentials of a finished mixed run', async () => {
-    mockRunWithTestruns(server, { run: { ...RUN, kind: 'mixed' } });
+    mockRunWithTestruns(server, {
+      run: { ...RUN, kind: 'mixed' },
+      testruns: [TESTRUNS[0]],
+      details: { 11: { artifacts: [`${TESTOMATIO_URL}/files/missing-1.png`, `${TESTOMATIO_URL}/files/missing-2.png`] } },
+    });
 
     const runUrl = `${TESTOMATIO_URL}/projects/${PROJECT}/runs/run1`;
     await runCli(['fetch', 'report', runUrl, '--artifacts'], { S3_BUCKET: 'artifacts', TESTOMATIO_URL: '' });
@@ -563,7 +652,11 @@ describe('cli fetch status|count|report', () => {
   });
 
   it('fetch report --artifacts does not update a running mixed run when the project comes from a run URL', async () => {
-    mockRunWithTestruns(server, { run: { ...RUN, kind: 'mixed', status: 'running' } });
+    mockRunWithTestruns(server, {
+      run: { ...RUN, kind: 'mixed', status: 'running' },
+      testruns: [TESTRUNS[0]],
+      details: { 11: { artifacts: [`${TESTOMATIO_URL}/files/missing.png`] } },
+    });
 
     const runUrl = `${TESTOMATIO_URL}/projects/${PROJECT}/runs/run1`;
     const { code } = await runCli(['fetch', 'report', runUrl, '--artifacts'], {

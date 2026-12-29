@@ -207,15 +207,21 @@ class RunFetcher {
 
   /**
    * Add `stack` and `artifacts` to each testrun; a testrun that fails to load is kept as is.
+   * With `artifactLinks` also adds `artifactLinks`, in the order of `artifacts`: presigned for a private bucket.
+   * Servers without `include_artifact_links` ignore the param, then the list is empty.
    *
    * @param {object[]} testruns
    * @param {(testrun: object, err: Error) => void} onError
+   * @param {{artifactLinks?: boolean}} [options]
    */
-  async addTestrunDetails(testruns, onError) {
+  async addTestrunDetails(testruns, onError, { artifactLinks = false } = {}) {
+    const params = artifactLinks ? [['include_artifact_links', 'true']] : [];
     return mapWithLimit(testruns, PARALLEL_REQUESTS, async testrun => {
       try {
-        const body = await this.get(`/testruns/${testrun.id}`);
-        return { ...testrun, stack: body.data?.stack, artifacts: body.data?.artifacts || [] };
+        const { data } = await this.get(`/testruns/${testrun.id}`, params);
+        const details = { stack: data?.stack, artifacts: data?.artifacts || [] };
+        if (artifactLinks) details.artifactLinks = data?.artifact_links || [];
+        return { ...testrun, ...details };
       } catch (err) {
         onError(testrun, err);
         return testrun;
@@ -298,19 +304,44 @@ class RunFetcher {
  * Each artifact becomes `{name, href}`, where `href` is the local path relative to the current directory,
  * or the remote URL when the download failed.
  *
+ * A presigned link is tried first. The artifact URL itself is used when there is no such link or it doesn't work:
+ * it expires in 30 minutes, and the server signs artifacts stored outside of the project bucket too.
+ *
  * @param {object[]} testruns
  * @param {string} outDir
- * @param {(url: string, err: Error) => void} onError
+ * @param {object} callbacks
+ * @param {() => Promise<any>} callbacks.applyS3Credentials - Called once, before the first download by artifact URL
+ * @param {(url: string, err: Error) => void} callbacks.onError
  */
-async function downloadArtifacts(testruns, outDir, onError) {
+async function downloadArtifacts(testruns, outDir, { applyS3Credentials, onError }) {
   const uploader = new S3Uploader();
   const jobs = [];
+  /** @type {Promise<any>|null} */
+  let credentialsRequest = null;
+
+  const download = async ({ url, presignedUrl }, filePath) => {
+    if (presignedUrl) {
+      try {
+        await uploader.downloadByUrl(presignedUrl, filePath);
+        return;
+      } catch (err) {
+        debug(`Presigned link of ${url} failed: ${err.message}`);
+      }
+    }
+
+    credentialsRequest ||= applyS3Credentials();
+    await credentialsRequest;
+    await uploader.downloadFile(url, filePath);
+  };
 
   // the file name is parsed inside mapWithLimit, so a malformed artifact URL only skips that artifact
   for (const testrun of testruns) {
     const usedNames = new Set();
-    for (const url of testrun.artifacts || []) {
-      jobs.push({ testrun, url, outDir, usedNames });
+    for (const [index, url] of (testrun.artifacts || []).entries()) {
+      const link = testrun.artifactLinks?.[index];
+      // a link without expires_at is the artifact URL as is
+      const presignedUrl = link?.expires_at ? link.url : null;
+      jobs.push({ testrun, url, presignedUrl, outDir, usedNames });
     }
   }
 
@@ -321,7 +352,7 @@ async function downloadArtifacts(testruns, outDir, onError) {
       if (job.usedNames.has(name)) name = `${job.usedNames.size}-${name}`;
       job.usedNames.add(name);
       const filePath = path.join(job.outDir, String(job.testrun.id), name);
-      await uploader.downloadFile(job.url, filePath);
+      await download(job, filePath);
       const href = `./${path.relative(process.cwd(), filePath).split(path.sep).join('/')}`;
       return { testrun: job.testrun, href, name };
     } catch (err) {
@@ -330,9 +361,9 @@ async function downloadArtifacts(testruns, outDir, onError) {
     }
   });
 
-  return testruns.map(testrun => ({
+  return testruns.map(({ artifactLinks, ...testrun }, index) => ({
     ...testrun,
-    artifacts: downloaded.filter(job => job.testrun === testrun).map(({ name, href }) => ({ name, href })),
+    artifacts: downloaded.filter(job => job.testrun === testruns[index]).map(({ name, href }) => ({ name, href })),
   }));
 }
 

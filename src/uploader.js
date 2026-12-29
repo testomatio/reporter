@@ -356,22 +356,34 @@ export class S3Uploader {
   async downloadFile(link, filePath) {
     const { S3_BUCKET } = this.getConfig();
     const Key = getS3KeyFromUrl(link, S3_BUCKET);
-    let body;
 
-    if (Key) {
-      debug('Downloading from S3:', Key);
-      const s3 = new S3(this.#getS3Config());
-      const object = await s3.getObject({ Bucket: S3_BUCKET, Key });
-      body = Buffer.from(await object.Body.transformToByteArray());
-    } else {
+    if (!Key) {
       debug('Downloading over HTTP:', link);
-      const response = await fetch(link);
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-      body = Buffer.from(await response.arrayBuffer());
+      await this.downloadByUrl(link, filePath);
+      return;
     }
 
+    debug('Downloading from S3:', Key);
+    const s3 = new S3(this.#getS3Config());
+    const object = await s3.getObject({ Bucket: S3_BUCKET, Key });
+    this.#saveFile(filePath, await object.Body.transformToByteArray());
+  }
+
+  /**
+   * Download a file over plain HTTP, without S3 credentials: a public or a presigned URL.
+   *
+   * @param {string} url
+   * @param {string} filePath
+   */
+  async downloadByUrl(url, filePath) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    this.#saveFile(filePath, await response.arrayBuffer());
+  }
+
+  #saveFile(filePath, content) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, body);
+    fs.writeFileSync(filePath, Buffer.from(content));
   }
 
   async getS3LocationLink(out) {
